@@ -1,10 +1,18 @@
 package com.hmdp.service.impl;
 
+import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.hmdp.dto.LoginFormDTO;
+import com.hmdp.dto.Result;
 import com.hmdp.entity.User;
 import com.hmdp.mapper.UserMapper;
 import com.hmdp.service.IUserService;
+import com.hmdp.utils.RegexUtils;
+import com.hmdp.utils.SystemConstants;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+
+import javax.servlet.http.HttpSession;
 
 /**
  * <p>
@@ -15,6 +23,50 @@ import org.springframework.stereotype.Service;
  * @since 2021-12-22
  */
 @Service
+@Slf4j
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IUserService {
 
+    @Override
+    public Result sendCode(String phone, HttpSession session) {
+        //1. 校验手机号
+        if(RegexUtils.isPhoneInvalid(phone)) {
+            //2. 如果不符合
+            return Result.fail("手机号格式错误");
+        }
+        //3. 符合，生成验证码
+        String code = RandomUtil.randomNumbers(6);
+        //4. 保存验证码到session
+        session.setAttribute("code",code);
+        //5. 发送验证码
+        log.debug("发送短信验证码成功，验证码:{}",code);
+        //6. 返回ok
+        return Result.ok();
+    }
+
+    @Override
+    public Result login(LoginFormDTO loginForm, HttpSession session) {
+        if(RegexUtils.isPhoneInvalid(loginForm.getPhone())) {
+            //2. 如果不符合
+            return Result.fail("手机号格式错误");
+        }
+        Object cacheCode = session.getAttribute("code");
+        String code = loginForm.getCode();
+        if (cacheCode == null || !cacheCode.toString().equals(code)) Result.fail("验证码错误");
+        User user = query().eq("phone", loginForm.getPhone()).one();
+        if(user == null){
+            user = createUserWithPhone(loginForm.getPhone());
+        }
+        String nickName = query().select("nick_name").eq("phone", loginForm.getPhone()).one().getNickName();
+        log.info("查询到用户昵称：{}",nickName);
+        session.setAttribute("user",user);
+        return Result.ok();
+    }
+
+    private User createUserWithPhone(String phone) {
+        User user = new User();
+        user.setPhone(phone);
+        user.setNickName(SystemConstants.USER_NICK_NAME_PREFIX + RandomUtil.randomString(10));
+        save(user);
+        return user;
+    }
 }
